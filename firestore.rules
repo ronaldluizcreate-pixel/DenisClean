@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // >>> TROQUE pelo e-mail do Denis (o mesmo criado em Authentication) <<<
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'denisclean@gmail.com';
+    }
+    function txt(v, max) { return v is string && v.size() <= max; }
+
+    // Código público do cliente: guarda só o primeiro nome.
+    match /codes/{code} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(['n'])
+        && txt(request.resource.data.n, 60) && request.resource.data.n.size() > 0
+        && existsAfter(/databases/$(database)/documents/clients/$(code));
+      allow update, delete: if false;
+
+      // Cada documento aqui = uma pessoa indicada. A contagem (0/3) vem daqui.
+      match /indicados/{novo} {
+        allow read: if true;
+        allow create: if novo != code
+          && exists(/databases/$(database)/documents/codes/$(code))
+          && existsAfter(/databases/$(database)/documents/clients/$(novo))
+          && getAfter(/databases/$(database)/documents/clients/$(novo)).data.ref == code
+          && request.resource.data.keys().hasOnly(['criado']);
+        allow update, delete: if false;
+      }
+    }
+
+    // Dados pessoais: qualquer pessoa cria o PRÓPRIO cadastro; só o Denis lê/altera.
+    match /clients/{code} {
+      allow read, update, delete: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(
+          ['nome','tel','email','insta','bairro','end','cidade','tipo','obs','ref','usado','criado'])
+        && request.resource.data.keys().hasAll(
+          ['nome','tel','email','insta','bairro','end','cidade','tipo','obs','ref','usado','criado'])
+        && txt(request.resource.data.nome, 100) && request.resource.data.nome.size() >= 3
+        && txt(request.resource.data.tel, 13) && request.resource.data.tel.size() >= 10
+        && txt(request.resource.data.email, 120) && request.resource.data.email.matches('.+@.+\\..+')
+        && txt(request.resource.data.insta, 60)
+        && txt(request.resource.data.bairro, 80)
+        && txt(request.resource.data.end, 160)
+        && txt(request.resource.data.cidade, 80)
+        && txt(request.resource.data.tipo, 40)
+        && txt(request.resource.data.obs, 400)
+        && (request.resource.data.ref == null || txt(request.resource.data.ref, 12))
+        && request.resource.data.usado == false
+        && request.resource.data.criado is number;
+    }
+  }
+}
